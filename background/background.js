@@ -2,8 +2,8 @@
 
 function onCreated() {
     if (browser.runtime.lastError) {
-        // Keep internal runtime errors visible for development if needed, 
-        // or remove if strict "no logs" is desired. 
+        // Keep internal runtime errors visible for development if needed,
+        // or remove if strict "no logs" is desired.
         // Usually harmless to keep runtime.lastError check.
         console.error(`Error: ${browser.runtime.lastError}`);
     }
@@ -13,35 +13,50 @@ function updateContextMenus(domains) {
     browser.contextMenus.removeAll().then(() => {
         if (!domains || domains.length === 0) {
             // Show "Configure" everywhere if no domains are set
-            browser.contextMenus.create({
-                id: "configure-extension",
-                title: "Configure SmartEmail...",
-                contexts: ["all"]
-            }, onCreated);
+            browser.contextMenus.create(
+                {
+                    id: "configure-extension",
+                    title: "Configure SmartEmail...",
+                    contexts: ["all"]
+                },
+                onCreated
+            );
             return;
         }
 
         if (domains.length === 1) {
-            browser.contextMenus.create({
-                id: `fill-${domains[0]}`,
-                title: "Generate Email Alias",
-                contexts: ["editable"]
-            }, onCreated);
+            const d = domains[0];
+            const dName = d.domain || d;
+            const pName = d.prefix || "";
+            browser.contextMenus.create(
+                {
+                    id: `fill-${dName}`,
+                    title: pName
+                        ? `Generate Alias (${pName}[site]@${dName})`
+                        : "Generate Email Alias",
+                    contexts: ["editable"]
+                },
+                onCreated
+            );
         } else {
             const parentId = "fill-parent";
-            browser.contextMenus.create({
-                id: parentId,
-                title: "Generate Email Alias",
-                contexts: ["editable"]
-            }, onCreated);
+            browser.contextMenus.create(
+                { id: parentId, title: "Generate Email Alias", contexts: ["editable"] },
+                onCreated
+            );
 
-            domains.forEach(domain => {
-                browser.contextMenus.create({
-                    id: `fill-${domain}`,
-                    parentId: parentId,
-                    title: `@${domain}`,
-                    contexts: ["editable"]
-                }, onCreated);
+            domains.forEach((d) => {
+                const dName = d.domain || d;
+                const pName = d.prefix || "";
+                browser.contextMenus.create(
+                    {
+                        id: `fill-${dName}`,
+                        parentId: parentId,
+                        title: pName ? `${pName}[site]@${dName}` : `@${dName}`,
+                        contexts: ["editable"]
+                    },
+                    onCreated
+                );
             });
         }
     }); // Errors caught silently or actionable errors only
@@ -54,8 +69,8 @@ function loadAndCreateMenus() {
         if (domains.length === 0) {
             browser.storage.sync.get("customDomain").then((legacyResult) => {
                 if (legacyResult.customDomain) {
-                    const newDomains = [legacyResult.customDomain];
-                    browser.storage.sync.set({ customDomains: newDomains }); // Save migrated
+                    const newDomains = [{ domain: legacyResult.customDomain, prefix: "" }];
+                    browser.storage.sync.set({ customDomains: newDomains });
                     updateContextMenus(newDomains);
                 } else {
                     updateContextMenus([]);
@@ -89,11 +104,22 @@ browser.contextMenus.onClicked.addListener((info, tab) => {
     }
 
     if (info.menuItemId.startsWith("fill-")) {
-        const domain = info.menuItemId.replace("fill-", "");
+        const clickedDomain = info.menuItemId.replace("fill-", "");
 
-        browser.tabs.sendMessage(tab.id, {
-            command: "fillEmail",
-            domain: domain
+        browser.storage.sync.get(["customDomains", "includeTld"]).then((result) => {
+            const domains = result.customDomains || [];
+
+            // Identify the specific config object that corresponds to the clicked domain
+            const matchedDomainObj = domains.find((d) => (d.domain || d) === clickedDomain);
+            const prefix =
+                matchedDomainObj && matchedDomainObj.prefix ? matchedDomainObj.prefix : "";
+
+            browser.tabs.sendMessage(tab.id, {
+                command: "fillEmail",
+                domain: clickedDomain,
+                prefix: prefix,
+                includeTld: result.includeTld !== false
+            });
         });
     }
 });
